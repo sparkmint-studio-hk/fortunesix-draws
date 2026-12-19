@@ -1,0 +1,37 @@
+name: Sync Static Reference Draws JSON
+
+on:
+  schedule:
+    # Tue / Thu / Sat 21:55 HKT (13:55 UTC)
+    - cron: '55 13 * * 2,4,6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch latest draws into static JSON
+        run: python tool/sync_draws.py --output docs/draws.json --limit 20
+
+      - name: Commit updated draws.json if changed
+        run: |
+          if [ -z "$(git status --porcelain docs/draws.json)" ]; then
+            echo "No changes to docs/draws.json"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/draws.json
+          git commit -m "chore: update reference draws JSON"
+          git push
