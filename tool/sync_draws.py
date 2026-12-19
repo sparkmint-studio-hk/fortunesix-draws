@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import json
 import pathlib
 import sys
@@ -87,7 +88,10 @@ def fetch_latest_draws(limit: int = 20) -> list[dict]:
     with urllib.request.urlopen(req, timeout=15) as resp:
         if resp.status != 200:
             raise RuntimeError(f"Unexpected HTTP status {resp.status}")
-        data = json.loads(resp.read().decode("utf-8"))
+        raw_bytes = resp.read()
+        if raw_bytes[:2] == b"\x1f\x8b":
+            raw_bytes = gzip.decompress(raw_bytes)
+        data = json.loads(raw_bytes.decode("utf-8"))
 
     if data.get("errors"):
         raise RuntimeError(f"GraphQL errors: {data['errors']}")
