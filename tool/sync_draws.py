@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+"""Fetch recent Mark Six draw numbers into a tiny static JSON feed ($0 hosting)."""
+
 from __future__ import annotations
 
 import argparse
@@ -9,25 +11,41 @@ import sys
 import urllib.request
 
 HKJC_GRAPHQL_URL = "https://info.cld.hkjc.com/graphql/base/"
-HKJC_QUERY = """
-query marksixResult($lastNDraw: Int, $startDate: String, $endDate: String, $drawType: LotteryDrawType) {
-  lotteryDraws(
-    lastNDraw: $lastNDraw
-    startDate: $startDate
-    endDate: $endDate
-    drawType: $drawType
-  ) {
+HKJC_QUERY = """fragment lotteryDrawsFragment on LotteryDraw {
     id
     year
     no
+    openDate
+    closeDate
     drawDate
+    status
+    snowballCode
+    snowballName_en
+    snowballName_ch
+    lotteryPool {
+      sell
+      status
+      totalInvestment
+      jackpot
+      unitBet
+      estimatedPrize
+      derivedFirstPrizeDiv
+      lotteryPrizes {
+        type
+        winningUnit
+        dividend
+      }
+    }
     drawResult {
       drawnNo
       xDrawnNo
     }
   }
-}
-"""
+        query marksixResult($lastNDraw: Int, $startDate: String, $endDate: String, $drawType: LotteryDrawType) {
+            lotteryDraws(lastNDraw: $lastNDraw, startDate: $startDate, endDate: $endDate, drawType: $drawType) {
+              ...lotteryDrawsFragment
+            }
+        }"""
 
 
 def parse_draw_date(raw: str) -> str:
@@ -45,7 +63,12 @@ def fetch_latest_draws(limit: int = 20) -> list[dict]:
     payload = json.dumps(
         {
             "operationName": "marksixResult",
-            "variables": {"lastNDraw": limit, "drawType": "All"},
+            "variables": {
+                "lastNDraw": limit,
+                "startDate": None,
+                "endDate": None,
+                "drawType": "All",
+            },
             "query": HKJC_QUERY,
         }
     ).encode("utf-8")
@@ -65,6 +88,9 @@ def fetch_latest_draws(limit: int = 20) -> list[dict]:
         if resp.status != 200:
             raise RuntimeError(f"Unexpected HTTP status {resp.status}")
         data = json.loads(resp.read().decode("utf-8"))
+
+    if data.get("errors"):
+        raise RuntimeError(f"GraphQL errors: {data['errors']}")
 
     raw_draws = (data.get("data") or {}).get("lotteryDraws") or []
     results: list[dict] = []
@@ -86,7 +112,8 @@ def fetch_latest_draws(limit: int = 20) -> list[dict]:
             continue
         year = str(item.get("year") or "").strip()
         no = str(item.get("no") or "").strip()
-        draw_id = f"{year}/{no}" if year and no else str(item.get("id") or "").strip()
+        short_year = year[-2:] if len(year) >= 2 else year
+        draw_id = f"{short_year}/{no.zfill(3)}" if short_year and no else str(item.get("id") or "").strip()
         results.append(
             {
                 "id": draw_id,
